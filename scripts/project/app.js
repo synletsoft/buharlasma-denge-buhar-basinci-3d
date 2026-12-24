@@ -298,6 +298,8 @@ export function createApp({ stage, env, D, H, ui, saved = {}, gorsel = {} }) {
   app.start = (instant = true) => {
     const byHash = fromHash();
     go(byHash >= 0 ? byHash : app.state.sec, byHash >= 0 ? 0 : app.state.step || 0, instant);
+    // Öğren ilk bölümle açılır: oyun görünene dek kamera sıranın tamamını gösterir (açılış görüşü)
+    if (app.director && app.director.open) app.director.open();
   };
   app.current = () => ({ ...cur, id: SECTIONS[cur.ci].id });
   app.next = next;
