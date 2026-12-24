@@ -11,6 +11,7 @@ const tried = new Map(); // bölüm kimliği -> son çalma denemesinin zamanı (
 let silent = false;
 let active = null;
 let wanted = false; // etkin bölümün sesi şu an çalmalı mı
+let denied = false; // tarayıcı, kullanıcı sayfaya dokunmadan sesi başlatmayı reddetti (ilk dokunuşla kalkar)
 
 export function setSilent(v) {
   silent = !!v;
@@ -68,6 +69,11 @@ export async function preload(list, onProgress) {
 export const has = (id) => !!clips[id];
 /** Seslendirmesi olan bölüm sayısı. */
 export const count = () => Object.keys(clips).length;
+/**
+ * Tarayıcı sesi dokunuş olmadan başlatmıyor mu. Oynatıcı bu durumda anlatımı bekletir; ilk dokunuşta ses de anlatım
+ * da başlar (uygulama ilk bölümle kendiliğinden açıldığında sayfaya henüz dokunulmamış olabilir).
+ */
+export const blocked = () => denied && !silent;
 
 /**
  * Kullanıcının her dokunuşunda çağrılır: tarayıcılar sesi ancak dokunuştan sonra çalar. Henüz çalmamış dosyalar
@@ -76,6 +82,7 @@ export const count = () => Object.keys(clips).length;
  */
 export function unlock() {
   if (silent) return;
+  denied = false;
   for (const id in clips) {
     if (primed.has(id)) continue;
     const a = clips[id];
@@ -154,7 +161,16 @@ export function sync(id, t, playing, rate = 1) {
     try {
       a.currentTime = Math.max(0, t);
       const p = a.play();
-      if (p && p.catch) p.catch(() => {});
+      if (p && p.then) {
+        p.then(
+          () => {
+            denied = false;
+          },
+          (e) => {
+            if (e && e.name === 'NotAllowedError') denied = true;
+          },
+        );
+      }
     } catch {
       /* çalma başlatılamazsa bölüm altyazıyla sürer */
     }
