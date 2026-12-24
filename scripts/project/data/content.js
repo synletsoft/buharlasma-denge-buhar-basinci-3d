@@ -61,17 +61,6 @@ export const MERCEK = {
   kapat: 'Tanecik görünümünü kapat',
 };
 
-/** Öğren bölümünün açılış adımı. */
-export const HERO = {
-  title: 'Buhar basıncı nereden gelir?',
-  text:
-    '<p>Islak çamaşır kurur, bardaktaki su günler içinde azalır, kapağı kapalı şişedeki su ise azalmaz. Hepsinin ardında sıvının yüzeyinden ayrılan tanecikler vardır.</p>' +
-    '<p>Dört kısa bölümü izle, her bölümün sorusunu yanıtlayıp fikrini aç; sonra aynı düzenekte kendi denemelerini yap.</p>',
-  action: 'Başla',
-  sec: 'Bölüm seç',
-  foot: 'Anlatım sürerken sahneyi sürükleyerek döndürebilir, tekerlekle ya da iki parmakla yakınlaştırabilirsin. Tanecik görünümü de aynı biçimde döner.',
-};
-
 /**
  * Öğren'in anlatımlı bölümleri. cumle: { at: bölümde başladığı an (s), sure: seslendirmenin süresi (s), text }.
  * İlk iki bölümde "at" değerleri özgün videodaki cümle başlangıçlarıdır. not: sahnedeki kısa notlar
@@ -214,6 +203,7 @@ export const DISCOVER = {
   cubuk: 'Anlatımın zamanı',
   hiz: 'Oynatma hızı',
   sec: 'Bölüm seç',
+  dokun: 'Anlatımı başlatmak için ekrana dokun.',
   siradaki: (ad) => `Sıradaki bölüm: ${ad}`,
   bitti: 'Bölüm bitti',
   sessiz: 'Ses kapalı: anlatım altyazıyla sürer.',
