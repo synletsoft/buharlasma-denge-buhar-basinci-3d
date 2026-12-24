@@ -1,6 +1,7 @@
-// Öğren: anlatımlı dört bölüm. Durum adası bir oynatıcıdır: bölüm menüsünden bir bölüm seçilince anlatım başlar,
-// düzenek ve tanecik görünümü anlatımın zamanına göre canlanır. Oynatıcı yalnızca bu akışı yönetir (oynat / durdur,
-// 5 saniye geri ve ileri, zaman çubuğu, hız); kamera ve tanecik görünümü her an serbestçe döndürülebilir.
+// Öğren: anlatımlı dört bölüm. Durum adası bir oynatıcıdır: uygulama ilk bölümle (Açık kap) açılır ve anlatım
+// kendiliğinden başlar; öteki bölümler bölüm menüsünden seçilir ya da sırayla gelir. Düzenek ve tanecik görünümü
+// anlatımın zamanına göre canlanır. Oynatıcı yalnızca bu akışı yönetir (oynat / durdur, 5 saniye geri ve ileri,
+// zaman çubuğu, hız); kamera ve tanecik görünümü her an serbestçe döndürülebilir.
 // İlk iki bölüm özgün uygulamadaki iki videodur (aynı cümleler, aynı zamanlar): biri bitince öteki başlar.
 // Her bölümün bir sorusu vardır; doğru yanıt o bölümün fikrini (rozetini) açar.
 //
@@ -9,7 +10,7 @@ import { sfx } from '../core/audio.js';
 import * as anlatim from '../core/anlatim.js';
 import * as tw from '../core/tween.js';
 import { dhOf, energyOf, pOf, pShown } from '../data/buhar.js';
-import { DISCOVER, HERO, PARTS, RULES, RULE_KEYS, UI } from '../data/content.js';
+import { DISCOVER, PARTS, RULES, RULE_KEYS, UI } from '../data/content.js';
 import * as K from '../ui/kit.js';
 import { buildChart, camOf, caption, clearCaptions, dropCaption, followCaptions, mix, subtitle } from './common.js';
 
@@ -22,6 +23,10 @@ const RATES = [1, 1.25, 1.5, 0.75];
 const SKIP = 5;
 /** Bölüm bitince sıradakine geçmeden önceki bekleme (saniye). */
 const NEXT_WAIT = 2.4;
+/** Açılışta kameranın sıranın tamamından düzeneğe yaklaşmaya başladığı an (bölümün saniyesi). */
+const OPEN_AT = 0.35;
+/** Oyun görünür mü (Synlet açılışı bitti mi). */
+const shown = () => document.documentElement.classList.contains('oyunda');
 const clockText = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 
 // ---------- düzeneğin her andaki duruşu ----------
@@ -103,7 +108,7 @@ export const frameOf = (id, t) => FRAMES[id](t);
 
 export function buildDiscover(app) {
   const { D, H, stage } = app;
-  const total = PARTS.length + 2;
+  const total = PARTS.length + 1;
   const near = camOf('near');
   const lockBadges = (all = false) => {
     for (const k of RULE_KEYS) H.lock(k, !all && !app.state.found[k]);
@@ -117,10 +122,12 @@ export function buildDiscover(app) {
       sub: `${p.alt} · ${clockText(p.sure)}`,
     }));
   const partIndex = (id) => PARTS.findIndex((p) => p.id === id);
-  const goPart = (id) => app.go('ogren', 1 + partIndex(id));
+  const goPart = (id) => app.go('ogren', partIndex(id));
 
   // ---------- oynatıcı ----------
-  const pl = { part: null, t: 0, playing: false, rate: 1, ended: false, last: -1, notes: new Map(), cur: -2, wait: null, onTick: null, lensWant: null };
+  // armed: anlatım kullanıcının ilk dokunuşunu bekliyor · auto: oyun görünür olunca kendiliğinden başlayacak ·
+  // opening: açılış görüşü (sıranın tamamı) sürüyor · from: çalmanın başladığı an · holds: art arda bekletme sayısı
+  const pl = { part: null, t: 0, playing: false, rate: 1, ended: false, last: -1, notes: new Map(), key: -2, wait: null, onTick: null, lensWant: null, armed: false, auto: false, opening: false, from: 0, holds: 0 };
   const refresh = () => H.playing(pl.playing);
   const cancelNext = () => {
     if (pl.wait) tw.cancel(pl.wait);
@@ -145,12 +152,14 @@ export function buildDiscover(app) {
       }
     }
     followCaptions();
-    // altyazı ve paneldeki cümle
+    // altyazı ve paneldeki cümle (anlatım ilk dokunuşu beklerken altyazıda bunun notu durur)
     let cur = -1;
     for (let i = 0; i < p.cumle.length; i++) if (pl.t >= p.cumle[i].at && pl.t < p.cumle[i].at + p.cumle[i].sure + 0.7) cur = i;
-    if (cur !== pl.cur) {
-      pl.cur = cur;
-      if (cur >= 0) subtitle(p.cumle[cur].text);
+    const key = pl.armed ? -3 : cur;
+    if (key !== pl.key) {
+      pl.key = key;
+      if (pl.armed) subtitle(DISCOVER.dokun);
+      else if (cur >= 0) subtitle(p.cumle[cur].text);
       else if (!pl.wait) subtitle('');
     }
     H.time(pl.t);
@@ -163,9 +172,34 @@ export function buildDiscover(app) {
       pl.ended = false;
       render(true);
     }
+    const waited = pl.armed;
+    pl.armed = false;
+    pl.auto = false;
     pl.playing = !!on;
-    if (!on) anlatim.sync(pl.part ? pl.part.id : '', pl.t, false);
+    if (on) pl.from = pl.t;
+    else anlatim.sync(pl.part ? pl.part.id : '', pl.t, false);
+    if (waited) render(false); // bekleme notu kalkar
     refresh();
+  }
+  /**
+   * Tarayıcı, kullanıcı sayfaya dokunmadan sesi başlatmıyorsa anlatım sessizce akıp gitmez: başladığı yerde bekler,
+   * altyazıda bunun notu durur. Sahneye ilk dokunuşta (ya da oynat düğmesiyle) sesiyle birlikte başlar.
+   */
+  function hold() {
+    pl.playing = false;
+    pl.armed = true;
+    pl.t = pl.from;
+    anlatim.sync(pl.part.id, pl.t, false);
+    render(true);
+    refresh();
+  }
+  /** Açılış görüşü biter: kamera düzeneğe yaklaşır. */
+  function closeIn(instant = false) {
+    if (!pl.opening) return;
+    pl.opening = false;
+    stage.sway = 0;
+    stage.resetSway();
+    stage.fly(near, instant);
   }
   function seek(t, scrubbing = false) {
     if (!pl.part) return;
@@ -207,17 +241,27 @@ export function buildDiscover(app) {
     subtitle(DISCOVER.siradaki(next.ad));
     pl.wait = tw.after(NEXT_WAIT, () => {
       pl.wait = null;
-      app.go('ogren', i + 2);
+      app.go('ogren', i + 1);
     }, 'step');
   }
   function tick(dt) {
     const p = pl.part;
     if (!p) return;
+    // açılışta bölüm, oyun görünür olunca kendiliğinden başlar (Synlet açılışı sürerken başlamaz)
+    if (pl.auto && shown()) setPlaying(true);
     if (pl.playing && !pl.scrub && !H.isScrubbing()) {
       const prev = pl.t;
       pl.t = Math.min(p.sure, pl.t + dt * pl.rate);
       // ses çalıyorsa canlandırma sesin zamanına hizalanır
       const at = anlatim.sync(p.id, pl.t, true, pl.rate);
+      if (at !== null) pl.holds = 0;
+      else if (anlatim.blocked() && pl.holds < 3) {
+        // tarayıcı sesi dokunuşsuz başlatmıyor: anlatım ilk dokunuşu bekler (üç denemeden sonra altyazıyla sürer)
+        pl.holds++;
+        hold();
+        return;
+      }
+      if (pl.opening && pl.t >= OPEN_AT) closeIn();
       // (yavaş cihazda kare süresi uzar; canlandırma sesin gerisinde kalmasın diye fark hızla kapatılır)
       if (at !== null && Math.abs(at - pl.t) < 0.4) pl.t += (at - pl.t) * 0.6;
       render(Math.abs(pl.t - prev) > 0.6);
@@ -233,10 +277,14 @@ export function buildDiscover(app) {
 
   function startPart(p, autoplay = true) {
     cancelNext();
+    closeIn();
     pl.part = p;
     pl.t = 0;
+    pl.from = 0;
     pl.ended = false;
-    pl.cur = -2;
+    pl.armed = false;
+    pl.auto = false;
+    pl.key = -2;
     pl.lensWant = null;
     pl.notes.clear();
     pl.playing = false;
@@ -248,9 +296,12 @@ export function buildDiscover(app) {
   }
   function stopPlayer() {
     cancelNext();
+    closeIn();
     anlatim.stop();
     pl.part = null;
     pl.playing = false;
+    pl.armed = false;
+    pl.auto = false;
     pl.onTick = null;
     pl.onEnd = null;
     pl.notes.clear();
@@ -267,11 +318,33 @@ export function buildDiscover(app) {
     e.preventDefault();
     toggle();
   });
+  // Anlatım ilk dokunuşu bekliyorsa: sahneye (ya da panelin boş bir yerine) dokunmak onu başlatır.
+  // Düğmeler ve menüler kendi işini yapar (oynat düğmesi zaten başlatır).
+  window.addEventListener(
+    'pointerup',
+    (e) => {
+      if (!pl.armed || !pl.part) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('button, a, input, select, textarea, [role="menu"], [role="dialog"], [role="tablist"], #island, #topbar')) return;
+      setPlaying(true);
+    },
+    true,
+  );
   app.director = {
     step: (dir) => skip(dir),
     toggle,
     hide: stopPlayer,
     flow,
+    /**
+     * Uygulama ilk bölümle açılırken: oyun görünene ve anlatım başlayana dek sıranın tamamı görünür (açılış görüşü),
+     * anlatım başlayınca kamera düzeneğe yaklaşır.
+     */
+    open() {
+      if (pl.part !== PARTS[0] || shown()) return;
+      pl.opening = true;
+      stage.fly(camOf('hero'), true);
+      stage.sway = 0.1;
+    },
   };
 
   const navOptions = (withPlayer) => ({
@@ -282,29 +355,6 @@ export function buildDiscover(app) {
     pickLabel: DISCOVER.sec,
   });
   const title = (text, hero = false) => K.h('h1', hero ? 'title hero' : 'title', text);
-
-  // ---------- açılış: sıranın tamamı, düzenek ortada; bölüm menüsü adada ----------
-  const hero = {
-    title: HERO.title,
-    hero: true,
-    cam: camOf('hero'),
-    enter(ui) {
-      stopPlayer();
-      pl.sized = false;
-      lockBadges();
-      D.setState({ kap: 'kapali', sivi: 'su', T: 25, ml: 200 });
-      D.setLabels({ T: false, P: false, N: false });
-      app.lensCtl.set({ avail: false, want: false }, true);
-      H.setDiz(`<span class="is-pair"><b>${HERO.sec}</b></span>`);
-      H.nav(navOptions(false));
-      ui.head({ caption: 'Öğren', accessory: K.dots(total, 0) });
-      ui.peek(K.h('p', 'pk-title', HERO.title), { compactOnly: true });
-      ui.body(title(HERO.title, true), K.h('div', 'prose', HERO.text), K.footnote(HERO.foot));
-      ui.foot(K.button({ label: HERO.action, kind: 'prominent', id: 'c-basla', on: () => app.next() }));
-    },
-    exit() {},
-    update() {},
-  };
 
   // ---------- anlatımlı bölüm ----------
   function partStep(p, n) {
@@ -387,16 +437,13 @@ export function buildDiscover(app) {
         const trHead = K.heading(DISCOVER.metin);
         // soru üsttedir: öğrenci yanıtı anlatımı izlerken arar (tahmin sorularında izlemeden önce seçer)
         const blocks = [qEl, opts.el, note.el, trHead, list, voice];
-        ui.head({ caption: 'Öğren', accessory: K.dots(total, n), onBack: () => app.prev() });
+        ui.head({ caption: 'Öğren', accessory: K.dots(total, n - 1), onBack: n > 1 ? () => app.prev() : null });
         // dar ekranda altyazı panelin üst satırındadır (cümle yokken bölümün adı)
         const pk = K.h('p', 'pk-sub idle', p.baslik);
         pk.dataset.bos = p.baslik;
         pk.setAttribute('aria-hidden', 'true');
         ui.peek(pk);
         ui.body(title(p.baslik), ...blocks);
-        // küçük telefonda sahneye yer açılır: panel küçülür (soru, panel büyütülünce görünür)
-        if (!pl.sized && !ui.isSide() && window.innerHeight < 720) ui.detent('compact');
-        pl.sized = true;
         ui.foot(cont);
         if (app.state.found[p.fikir]) showAnswered(q.ok, 'ok', false);
         pl.onTick = (cur) => {
@@ -420,7 +467,10 @@ export function buildDiscover(app) {
         pl.onEnd = () => {
           if (isLast) cont.className = 'btn prominent';
         };
-        startPart(p, true);
+        // oyun henüz görünmüyorsa (Synlet açılışı) bölüm hazır bekler, görününce kendiliğinden başlar
+        const live = shown();
+        startPart(p, live);
+        pl.auto = !live;
       },
       exit() {
         stopPlayer();
@@ -491,7 +541,10 @@ export function buildDiscover(app) {
   }
 
   return {
-    detent: 'medium',
-    steps: [hero, ...PARTS.map((p, i) => partStep(p, i + 1)), ozet],
+    // küçük telefonda sahneye yer açılır: panel küçük açılır (soru, panel büyütülünce görünür)
+    get detent() {
+      return !app.ui.isSide() && window.innerHeight < 720 ? 'compact' : 'medium';
+    },
+    steps: [...PARTS.map((p, i) => partStep(p, i + 1)), ozet],
   };
 }
