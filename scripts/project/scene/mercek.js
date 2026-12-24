@@ -67,6 +67,9 @@ const EMPTY = 0;
 const FULL = 1;
 const HOLE = 2; // tanecik buharlaştı, yer boş
 const TAKEN = 3; // boş yer, yoğuşan bir taneciğe ayrıldı
+/** Altyazının yüksekliğini kestirmek için: en uzun anlatım cümlesinin uzunluğu (karakter) ve ortalama harf eni (em). */
+const CAP_CHARS = 132;
+const CAP_EM = 0.5;
 
 export function createLens(ctx, host, themeName = 'dark', assets = {}) {
   const { renderer } = ctx;
@@ -925,6 +928,16 @@ export function createLens(ctx, host, themeName = 'dark', assets = {}) {
   let anchorFn = null;
   let capSide = null; // mercek açıkken altyazının sağdan bırakacağı pay (px); çakışma yoksa null
   let capShown = '';
+  /** Altyazının yazı boyu (px): ekranla birlikte değişir (oyun.css, #caption). Pencere boyutu değişince yeniden okunur. */
+  let capFs = { key: '', px: 15.5 };
+  function capFont() {
+    const key = `${window.innerWidth}x${window.innerHeight}`;
+    if (capFs.key !== key) {
+      const c = document.getElementById('caption');
+      capFs = { key, px: (c && parseFloat(getComputedStyle(c).fontSize)) || 15.5 };
+    }
+    return capFs.px;
+  }
   /** Altyazının payı yalnızca mercek görünürken geçerlidir. */
   function paintCapSide() {
     const val = open && fits && capSide ? `${capSide}px` : '';
@@ -972,14 +985,18 @@ export function createLens(ctx, host, themeName = 'dark', assets = {}) {
     capSide = null;
     if (fits) {
       // Altyazı sahnenin altındayken (geniş düzen) merceğin kartına değecekse, altyazı merceğin soluna sığacak kadar
-      // daralır. Ölçü: kartın en uzun hâli ile üç satırlık altyazı.
+      // daralır. Ölçü: kartın en uzun hâli ile en uzun cümlenin altyazısı (satır sayısı yazı boyundan ve enden kestirilir).
       const small = v.W <= 520 || v.H <= 520;
-      const capTop = v.y1 - 10 - ((small ? 17.6 : 21.1) * 3 + 16);
+      const fs = capFont();
+      const lh = fs * (small ? 1.3 : 1.36);
+      const inner = Math.max(80, Math.min(41 * fs, w - 20) - (small ? 20 : fs * 1.8));
+      const rows = Math.max(2, Math.min(5, Math.ceil((CAP_CHARS * CAP_EM * fs) / inner)));
+      const capTop = v.y1 - 10 - (lh * rows + (small ? 11 : fs * 0.97));
       const bottom = cy + r + (cardH ? cardH - 3 : 0);
       // kart mercekten geniş olabilir (en az 150 px, sağa yaslı)
       const left = cardH ? Math.min(cx - r, cx + r - 150) : cx - r;
       const room = left - v.x0 - 30;
-      if (bottom > capTop - 6 && room >= 220) capSide = Math.round(v.x1 - left + 10);
+      if (bottom > capTop - 6 && room >= Math.max(220, fs * 14)) capSide = Math.round(v.x1 - left + 10);
     }
     paintCapSide();
     el.style.left = `${cx - r}px`;
