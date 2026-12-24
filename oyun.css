@@ -606,9 +606,10 @@ button.tt-c{cursor:pointer}
 .lbl sub,.lbl sup{font-size:.7em}
 
 /* ---------- altyazı: anlatımın o anki cümlesi, sahnenin altında ---------- */
-#caption{position:absolute;z-index:2;left:calc(var(--vxc,50%) - var(--cap-in,0px) / 2);bottom:calc(var(--vy1,0px) + 10px);transform:translateX(-50%);width:max-content;max-width:min(640px,calc(var(--vw,100vw) - 20px - var(--cap-in,0px)));pointer-events:none}
-#caption p{margin:0;padding:7px 14px 8px;border-radius:13px;background:rgba(8,10,20,.74);color:#fff;font:500 15.5px/1.36 var(--font);text-align:center;text-wrap:balance;box-shadow:0 6px 20px rgba(0,0,0,.28)}
-@media (max-width:520px),(max-height:520px){#caption p{padding:5px 10px 6px;font-size:13.5px;line-height:1.3}}
+/* yazı ekranla birlikte büyür ve küçülür: küçük ekranda 13,5 px, geniş ekranda 30 px'e kadar; ölçüler yazıya bağlıdır (em) */
+#caption{position:absolute;z-index:2;left:calc(var(--vxc,50%) - var(--cap-in,0px) / 2);bottom:calc(var(--vy1,0px) + 10px);transform:translateX(-50%);width:max-content;max-width:min(41em,calc(var(--vw,100vw) - 20px - var(--cap-in,0px)));font-size:clamp(13.5px,calc(.62vw + 1.25vh + 1px),30px);pointer-events:none}
+#caption p{margin:0;padding:.45em .9em .52em;border-radius:.84em;background:rgba(8,10,20,.74);color:#fff;font:500 1em/1.36 var(--font);text-align:center;text-wrap:balance;box-shadow:0 6px 20px rgba(0,0,0,.28)}
+@media (max-width:520px),(max-height:520px){#caption p{padding:5px 10px 6px;line-height:1.3}}
 
 /* ---------- tanecik merceği ---------- */
 /* Görüntü ana tuvalde çizilir; bu öğe dokunuşları alır, halkayı ve hız çubuklarını taşır */
